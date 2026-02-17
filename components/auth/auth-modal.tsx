@@ -1,7 +1,8 @@
 "use client"
 
 import { useState } from 'react'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { VisuallyHidden } from '@/components/ui/visually-hidden'
 import { LoginForm } from './login-form'
 import { RegisterForm } from './register-form'
 import { PasswordReset } from './password-reset'
@@ -51,9 +52,25 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login', redirectTo }
     }
   }
 
+  const getTitle = () => {
+    switch (mode) {
+      case 'login':
+        return 'Iniciar Sesión'
+      case 'register':
+        return 'Crear Cuenta'
+      case 'forgot-password':
+        return 'Restablecer Contraseña'
+      default:
+        return 'Autenticación'
+    }
+  }
+
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md p-0">
+        <VisuallyHidden>
+          <DialogTitle>{getTitle()}</DialogTitle>
+        </VisuallyHidden>
         {renderContent()}
       </DialogContent>
     </Dialog>

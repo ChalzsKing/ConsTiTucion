@@ -1,427 +1,250 @@
-/**
- * 🏆 Sistema de Badges y Logros - ConstiMaster
- *
- * Define todos los logros desbloqueables de la aplicación
- */
-
-export type BadgeCategory = 'study' | 'titles' | 'exams' | 'streaks' | 'special'
-
-export type BadgeCriteriaType =
-  | 'articles_completed'
-  | 'title_completed'
-  | 'exam_score'
-  | 'exam_count'
-  | 'streak_days'
-  | 'study_time_hours'
-  | 'perfect_exam'
-  | 'time_of_day'
-
-export interface BadgeCriteria {
-  type: BadgeCriteriaType
-  value?: number
-  titleId?: string
-  minScore?: number
-  timeRange?: { start: number; end: number } // Para logros por hora del día
-}
+export type BadgeCategory = 'study' | 'titles' | 'exams' | 'streaks';
 
 export interface Badge {
-  id: string
-  name: string
-  description: string
-  icon: string // Emoji o nombre de icono
-  category: BadgeCategory
-  criteria: BadgeCriteria
-  xpReward: number
-  rarity: 'common' | 'rare' | 'epic' | 'legendary'
+  id: string;
+  name: string;
+  description: string;
+  category: BadgeCategory;
+  xpReward: number;
+  icon: string; // Emoji char or Lucide icon name
+  criteria: {
+    type: 'articles_completed' | 'title_completed' | 'exam_taken' | 'exam_score' | 'streak_days';
+    value: number;
+    meta?: string; // e.g. titleId for title completions
+  };
 }
 
-// ====================================
-// 🎓 LOGROS DE ESTUDIO
-// ====================================
-
-const studyBadges: Badge[] = [
+export const BADGES: Badge[] = [
+  // --- STUDY BADGES (4) ---
   {
-    id: 'first-step',
+    id: 'first_step',
     name: 'Primer Paso',
-    description: 'Completa tu primer artículo',
-    icon: '🎯',
+    description: 'Completa tu primer artículo de la Constitución.',
     category: 'study',
-    criteria: { type: 'articles_completed', value: 1 },
     xpReward: 50,
-    rarity: 'common'
+    icon: '🦶',
+    criteria: { type: 'articles_completed', value: 1 }
   },
   {
-    id: 'dedicated-student',
+    id: 'dedicated_student',
     name: 'Estudiante Dedicado',
-    description: 'Completa 10 artículos',
+    description: 'Completa 10 artículos de la Constitución.',
+    category: 'study',
+    xpReward: 100,
     icon: '📚',
-    category: 'study',
-    criteria: { type: 'articles_completed', value: 10 },
-    xpReward: 100,
-    rarity: 'common'
+    criteria: { type: 'articles_completed', value: 10 }
   },
   {
-    id: 'advanced-learner',
+    id: 'advanced_scholar',
     name: 'Conocedor Avanzado',
-    description: 'Completa 50 artículos',
+    description: 'Completa 50 artículos.',
+    category: 'study',
+    xpReward: 300,
     icon: '🎓',
-    category: 'study',
-    criteria: { type: 'articles_completed', value: 50 },
-    xpReward: 250,
-    rarity: 'rare'
+    criteria: { type: 'articles_completed', value: 50 }
   },
   {
-    id: 'constitutional-master',
+    id: 'master_scholar',
     name: 'Maestro Constitucional',
-    description: 'Completa todos los 169 artículos',
-    icon: '👑',
+    description: 'Completa todos los 169 artículos.',
     category: 'study',
-    criteria: { type: 'articles_completed', value: 169 },
     xpReward: 1000,
-    rarity: 'legendary'
-  },
-  {
-    id: 'early-bird',
-    name: 'Madrugador',
-    description: 'Estudia antes de las 8:00 AM',
-    icon: '🌅',
-    category: 'study',
-    criteria: {
-      type: 'time_of_day',
-      timeRange: { start: 0, end: 8 }
-    },
-    xpReward: 75,
-    rarity: 'rare'
-  },
-  {
-    id: 'night-owl',
-    name: 'Búho Nocturno',
-    description: 'Estudia después de las 11:00 PM',
-    icon: '🦉',
-    category: 'study',
-    criteria: {
-      type: 'time_of_day',
-      timeRange: { start: 23, end: 24 }
-    },
-    xpReward: 75,
-    rarity: 'rare'
-  },
-  {
-    id: 'marathon-session',
-    name: 'Maratón de Estudio',
-    description: 'Estudia durante 2 horas seguidas',
-    icon: '⏱️',
-    category: 'study',
-    criteria: { type: 'study_time_hours', value: 2 },
-    xpReward: 150,
-    rarity: 'epic'
-  }
-]
-
-// ====================================
-// 📚 LOGROS POR TÍTULOS
-// ====================================
-
-const titleBadges: Badge[] = [
-  {
-    id: 'preliminar-complete',
-    name: 'Preliminar Completo',
-    description: 'Completa el Título Preliminar',
-    icon: '📖',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'preliminar' },
-    xpReward: 100,
-    rarity: 'common'
-  },
-  {
-    id: 'rights-defender',
-    name: 'Defensor de Derechos',
-    description: 'Completa el Título I - Derechos Fundamentales',
-    icon: '⚖️',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo1' },
-    xpReward: 200,
-    rarity: 'rare'
-  },
-  {
-    id: 'royalist',
-    name: 'Realista',
-    description: 'Completa el Título II - La Corona',
     icon: '👑',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo2' },
-    xpReward: 150,
-    rarity: 'common'
+    criteria: { type: 'articles_completed', value: 169 }
   },
+
+  // --- TITLE BADGES (11) ---
   {
-    id: 'legislator',
-    name: 'Legislador',
-    description: 'Completa el Título III - Cortes Generales',
+    id: 'title_preliminar',
+    name: 'Base Fundamental',
+    description: 'Completa el Título Preliminar.',
+    category: 'titles',
+    xpReward: 150,
     icon: '🏛️',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo3' },
-    xpReward: 200,
-    rarity: 'rare'
+    criteria: { type: 'title_completed', value: 1, meta: 'tituloPreliminar' }
   },
   {
-    id: 'governor',
-    name: 'Gobernante',
-    description: 'Completa el Título IV - Del Gobierno',
-    icon: '🏢',
+    id: 'title_1',
+    name: 'Defensor de Derechos',
+    description: 'Completa el Título I: Derechos y Deberes Fundamentales.',
     category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo4' },
-    xpReward: 150,
-    rarity: 'common'
-  },
-  {
-    id: 'controller',
-    name: 'Controlador',
-    description: 'Completa el Título V - Relaciones Gobierno-Cortes',
-    icon: '🔗',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo5' },
-    xpReward: 150,
-    rarity: 'common'
-  },
-  {
-    id: 'judge',
-    name: 'Juez',
-    description: 'Completa el Título VI - Poder Judicial',
+    xpReward: 300,
     icon: '⚖️',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo6' },
-    xpReward: 150,
-    rarity: 'common'
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo1' }
   },
   {
-    id: 'economist',
+    id: 'title_2',
+    name: 'Leal a la Corona',
+    description: 'Completa el Título II: La Corona.',
+    category: 'titles',
+    xpReward: 200,
+    icon: '👑',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo2' }
+  },
+  {
+    id: 'title_3',
+    name: 'Parlamentario',
+    description: 'Completa el Título III: Las Cortes Generales.',
+    category: 'titles',
+    xpReward: 250,
+    icon: '🗳️',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo3' }
+  },
+  {
+    id: 'title_4',
+    name: 'Ejecutivo',
+    description: 'Completa el Título IV: Gobierno y Administración.',
+    category: 'titles',
+    xpReward: 200,
+    icon: '💼',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo4' }
+  },
+  {
+    id: 'title_5',
+    name: 'Diplomático',
+    description: 'Completa el Título V: Relaciones Gobierno-Cortes.',
+    category: 'titles',
+    xpReward: 150,
+    icon: '🤝',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo5' }
+  },
+  {
+    id: 'title_6',
+    name: 'Juez Supremo',
+    description: 'Completa el Título VI: Poder Judicial.',
+    category: 'titles',
+    xpReward: 200,
+    icon: '🔨',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo6' }
+  },
+  {
+    id: 'title_7',
     name: 'Economista',
-    description: 'Completa el Título VII - Economía y Hacienda',
+    description: 'Completa el Título VII: Economía y Hacienda.',
+    category: 'titles',
+    xpReward: 150,
     icon: '💰',
-    category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo7' },
-    xpReward: 150,
-    rarity: 'common'
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo7' }
   },
   {
-    id: 'autonomist',
+    id: 'title_8',
     name: 'Autonomista',
-    description: 'Completa el Título VIII - Organización Territorial',
-    icon: '🗺️',
+    description: 'Completa el Título VIII: Organización Territorial.',
     category: 'titles',
-    criteria: { type: 'title_completed', titleId: 'titulo8' },
-    xpReward: 200,
-    rarity: 'rare'
-  }
-]
-
-// ====================================
-// ✅ LOGROS DE EXÁMENES
-// ====================================
-
-const examBadges: Badge[] = [
+    xpReward: 250,
+    icon: '🗺️',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo8' }
+  },
   {
-    id: 'first-exam',
+    id: 'title_9',
+    name: 'Constitucionalista',
+    description: 'Completa el Título IX: Tribunal Constitucional.',
+    category: 'titles',
+    xpReward: 200,
+    icon: '📜',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo9' }
+  },
+  {
+    id: 'title_10',
+    name: 'Reformista',
+    description: 'Completa el Título X: Reforma Constitucional.',
+    category: 'titles',
+    xpReward: 150,
+    icon: '🔧',
+    criteria: { type: 'title_completed', value: 1, meta: 'titulo10' }
+  },
+
+  // --- EXAM BADGES (6) ---
+  {
+    id: 'first_exam',
     name: 'Primer Examen',
-    description: 'Completa tu primer examen',
+    description: 'Completa tu primer examen.',
+    category: 'exams',
+    xpReward: 50,
     icon: '📝',
-    category: 'exams',
-    criteria: { type: 'exam_count', value: 1 },
-    xpReward: 50,
-    rarity: 'common'
+    criteria: { type: 'exam_taken', value: 1 }
   },
   {
-    id: 'passed',
+    id: 'exam_passed',
     name: 'Aprobado',
-    description: 'Consigue 50% o más en un examen',
-    icon: '✅',
+    description: 'Aprueba un examen con al menos 50% de aciertos.',
     category: 'exams',
-    criteria: { type: 'exam_score', minScore: 50 },
-    xpReward: 75,
-    rarity: 'common'
-  },
-  {
-    id: 'notable',
-    name: 'Notable',
-    description: 'Consigue 70% o más en un examen',
-    icon: '🌟',
-    category: 'exams',
-    criteria: { type: 'exam_score', minScore: 70 },
     xpReward: 100,
-    rarity: 'rare'
+    icon: '✅',
+    criteria: { type: 'exam_score', value: 50 }
   },
   {
-    id: 'excellent',
-    name: 'Sobresaliente',
-    description: 'Consigue 90% o más en un examen',
-    icon: '⭐',
+    id: 'exam_notable',
+    name: 'Notable Alto',
+    description: 'Consigue más de un 80% en un examen.',
     category: 'exams',
-    criteria: { type: 'exam_score', minScore: 90 },
-    xpReward: 200,
-    rarity: 'epic'
+    xpReward: 150,
+    icon: '🌟',
+    criteria: { type: 'exam_score', value: 80 }
   },
   {
-    id: 'perfect-score',
+    id: 'score_perfect',
     name: 'Matrícula de Honor',
-    description: 'Consigue 100% en un examen',
+    description: 'Consigue un 100% en un examen.',
+    category: 'exams',
+    xpReward: 300,
     icon: '💯',
-    category: 'exams',
-    criteria: { type: 'perfect_exam' },
-    xpReward: 500,
-    rarity: 'legendary'
+    criteria: { type: 'exam_score', value: 100 }
   },
   {
-    id: 'perseverant',
+    id: 'exam_veteran',
     name: 'Perseverante',
-    description: 'Completa 10 exámenes',
-    icon: '💪',
+    description: 'Completa 10 exámenes.',
     category: 'exams',
-    criteria: { type: 'exam_count', value: 10 },
     xpReward: 150,
-    rarity: 'rare'
+    icon: '🛡️',
+    criteria: { type: 'exam_taken', value: 10 }
   },
   {
-    id: 'exam-expert',
+    id: 'exam_expert',
     name: 'Experto Examinado',
-    description: 'Completa 50 exámenes',
-    icon: '🎯',
+    description: 'Completa 50 exámenes.',
     category: 'exams',
-    criteria: { type: 'exam_count', value: 50 },
-    xpReward: 400,
-    rarity: 'epic'
-  }
-]
-
-// ====================================
-// 🔥 LOGROS DE RACHAS
-// ====================================
-
-const streakBadges: Badge[] = [
-  {
-    id: 'streak-3',
-    name: 'Racha de 3',
-    description: 'Estudia 3 días consecutivos',
-    icon: '🔥',
-    category: 'streaks',
-    criteria: { type: 'streak_days', value: 3 },
-    xpReward: 75,
-    rarity: 'common'
-  },
-  {
-    id: 'streak-7',
-    name: 'Semana Completa',
-    description: 'Estudia 7 días consecutivos',
-    icon: '🔥🔥',
-    category: 'streaks',
-    criteria: { type: 'streak_days', value: 7 },
-    xpReward: 150,
-    rarity: 'rare'
-  },
-  {
-    id: 'streak-30',
-    name: 'Mes Completo',
-    description: 'Estudia 30 días consecutivos',
-    icon: '🔥🔥🔥',
-    category: 'streaks',
-    criteria: { type: 'streak_days', value: 30 },
     xpReward: 500,
-    rarity: 'legendary'
+    icon: '⚔️',
+    criteria: { type: 'exam_taken', value: 50 }
+  },
+
+  // --- STREAK BADGES (3) ---
+  {
+    id: 'streak_3',
+    name: 'Racha de 3',
+    description: 'Estudia 3 días seguidos.',
+    category: 'streaks',
+    xpReward: 100,
+    icon: '🔥',
+    criteria: { type: 'streak_days', value: 3 }
   },
   {
-    id: 'streak-100',
-    name: 'Centenario',
-    description: 'Estudia 100 días consecutivos',
-    icon: '💎',
+    id: 'streak_7',
+    name: 'Semana Perfecta',
+    description: 'Estudia 7 días seguidos.',
     category: 'streaks',
-    criteria: { type: 'streak_days', value: 100 },
-    xpReward: 2000,
-    rarity: 'legendary'
-  }
-]
-
-// ====================================
-// 🌟 LOGROS ESPECIALES
-// ====================================
-
-const specialBadges: Badge[] = [
+    xpReward: 300,
+    icon: '🗓️',
+    criteria: { type: 'streak_days', value: 7 }
+  },
   {
-    id: 'weekend-warrior',
-    name: 'Guerrero del Fin de Semana',
-    description: 'Estudia en sábado o domingo',
-    icon: '🎮',
-    category: 'special',
-    criteria: { type: 'time_of_day' }, // Lógica especial en hook
-    xpReward: 50,
-    rarity: 'common'
+    id: 'streak_30',
+    name: 'Hábito de Acero',
+    description: 'Estudia 30 días seguidos.',
+    category: 'streaks',
+    xpReward: 1000,
+    icon: '⛓️‍💥',
+    criteria: { type: 'streak_days', value: 30 }
   }
-]
+];
 
-// ====================================
-// EXPORTAR TODOS LOS BADGES
-// ====================================
-
-export const allBadges: Badge[] = [
-  ...studyBadges,
-  ...titleBadges,
-  ...examBadges,
-  ...streakBadges,
-  ...specialBadges
-]
-
-export const badgesByCategory = {
-  study: studyBadges,
-  titles: titleBadges,
-  exams: examBadges,
-  streaks: streakBadges,
-  special: specialBadges
-}
-
-/**
- * Obtener badge por ID
- */
-export function getBadgeById(id: string): Badge | undefined {
-  return allBadges.find(badge => badge.id === id)
-}
-
-/**
- * Obtener badges por categoría
- */
-export function getBadgesByCategory(category: BadgeCategory): Badge[] {
-  return badgesByCategory[category] || []
-}
-
-/**
- * Obtener color por rareza
- */
-export function getRarityColor(rarity: Badge['rarity']): string {
-  const colors = {
-    common: 'text-gray-500',
-    rare: 'text-blue-500',
-    epic: 'text-purple-500',
-    legendary: 'text-yellow-500'
-  }
-  return colors[rarity]
-}
-
-/**
- * Obtener color de fondo por rareza
- */
-export function getRarityBgColor(rarity: Badge['rarity']): string {
-  const colors = {
-    common: 'bg-gray-100 dark:bg-gray-800',
-    rare: 'bg-blue-100 dark:bg-blue-900',
-    epic: 'bg-purple-100 dark:bg-purple-900',
-    legendary: 'bg-yellow-100 dark:bg-yellow-900'
-  }
-  return colors[rarity]
-}
-
-/**
- * Total de badges disponibles
- */
-export const TOTAL_BADGES = allBadges.length
-
-/**
- * Total de XP disponible
- */
-export const TOTAL_XP_AVAILABLE = allBadges.reduce((sum, badge) => sum + badge.xpReward, 0)
+export const getBadgesByCategory = () => {
+  const grouped: Record<string, Badge[]> = {};
+  BADGES.forEach(b => {
+    if (!grouped[b.category]) grouped[b.category] = [];
+    grouped[b.category].push(b);
+  });
+  return grouped;
+};

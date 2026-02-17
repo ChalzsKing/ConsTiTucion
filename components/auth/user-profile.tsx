@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
-import { User, Mail, Calendar, Shield, LogOut, Edit2, Save, X } from 'lucide-react'
+import { User, Mail, Calendar, Shield, LogOut, Edit2, Save, X, BarChart3 } from 'lucide-react'
 import { useAuth } from '@/lib/auth/auth-context'
 import { PasswordReset } from './password-reset'
 
@@ -306,6 +306,15 @@ export function UserProfile() {
           >
             <Shield className="w-4 h-4 mr-2" />
             Cambiar Contraseña
+          </Button>
+
+          <Button
+            variant="outline"
+            className="w-full justify-start"
+            onClick={() => window.location.href = '/?section=estadisticas'}
+          >
+            <BarChart3 className="w-4 h-4 mr-2" />
+            Ver Estadísticas
           </Button>
         </CardContent>
       </Card>

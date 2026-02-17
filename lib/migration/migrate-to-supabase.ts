@@ -116,7 +116,7 @@ async function setupDatabaseTables() {
 
   // Create questions table
   const { error: questionsError } = await supabase
-    .from('questions')
+    .from('Questions')
     .select('id')
     .limit(1)
 
@@ -180,7 +180,7 @@ async function insertQuestions(questions: ParsedQuestion[]): Promise<Array<{ id:
     }))
 
     const { data, error } = await supabase
-      .from('questions')
+      .from('Questions')
       .insert(dbQuestions)
       .select('id, original_number')
 
@@ -251,7 +251,7 @@ async function insertQuestionArticleMappings(
 // Utility functions for querying
 export async function getQuestionsByArticle(articleNumber: number, limit = 10) {
   const { data, error } = await supabase
-    .from('questions')
+    .from('Questions')
     .select(`
       *,
       question_articles!inner(*)

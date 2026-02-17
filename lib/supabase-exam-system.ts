@@ -48,7 +48,7 @@ export interface ExamResult {
 export async function generateArticleExam(articleNumber: number, questionCount = 10): Promise<ExamQuestion[]> {
   try {
     const { data, error } = await supabase
-      .from('questions')
+      .from('Questions')
       .select(`
         *,
         question_articles!inner(title_id, article_number)
@@ -78,7 +78,7 @@ export async function generateArticleExam(articleNumber: number, questionCount =
 export async function generateTitleExam(titleId: string, questionCount = 20): Promise<ExamQuestion[]> {
   try {
     const { data, error } = await supabase
-      .from('questions')
+      .from('Questions')
       .select(`
         *,
         question_articles!inner(title_id, article_number)
@@ -109,7 +109,7 @@ export async function generateGeneralExam(questionCount = 25): Promise<ExamQuest
   try {
     // Get random questions from different titles
     const { data, error } = await supabase
-      .from('questions')
+      .from('Questions')
       .select(`
         *,
         question_articles(title_id, article_number)
@@ -223,7 +223,7 @@ export function getMotivationalMessage(percentage: number): string {
 export async function searchQuestions(searchTerm: string, limit = 20): Promise<SupabaseQuestion[]> {
   try {
     const { data, error } = await supabase
-      .from('questions')
+      .from('Questions')
       .select('*')
       .ilike('question_text', `%${searchTerm}%`)
       .limit(limit)
@@ -241,7 +241,7 @@ export async function searchQuestions(searchTerm: string, limit = 20): Promise<S
 export async function getQuestionStatistics() {
   try {
     const { data: totalQuestions, error: totalError } = await supabase
-      .from('questions')
+      .from('Questions')
       .select('id', { count: 'exact' })
 
     if (totalError) throw totalError

@@ -1,371 +1,141 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useAuth } from '@/lib/auth/auth-context'
-import { useProgress } from './useUnifiedProgressContext'
 import { supabase } from '@/lib/supabase-client'
-import {
-  allBadges,
-  getBadgeById,
-  type Badge,
-  type BadgeCriteria
-} from '@/lib/gamification/badges'
-import {
-  getLevelFromXP,
-  calculateExamXP,
-  calculateArticleXP,
-  XP_REWARDS,
-  getLevelTitle
-} from '@/lib/gamification/xp-system'
-
-/**
- * 🏆 Hook de Achievements y Gamificación
- *
- * Detecta automáticamente cuando el usuario desbloquea logros
- * y gestiona XP, niveles y badges
- */
-
-export interface UnlockedBadge {
-  badge: Badge
-  justUnlocked: boolean
-  unlockedAt: string
-}
-
-export interface UserXPData {
-  totalXP: number
-  currentLevel: number
-  levelTitle: string
-  levelIcon: string
-  levelColor: string
-  currentLevelXP: number
-  nextLevelXP: number
-  progressPercentage: number
-  xpToNextLevel: number
-}
+import { useAuth } from '@/lib/auth/auth-context'
+import { BADGES, Badge } from '@/lib/gamification/badges'
+import { useXP, UserXPState } from './useXP'
+import { v4 as uuidv4 } from 'uuid'
+import { showAchievementToast } from '@/components/gamification/achievement-toast'
+// Note: If uuid package not installed, we can let DB handle ID or generate simple random.
+// But we actually only insert user_id and badge_id into user_achievements (db generates ID).
 
 export function useAchievements() {
   const { user } = useAuth()
-  const { overall, examHistory, getStudyStreak } = useProgress()
-
-  const [unlockedBadges, setUnlockedBadges] = useState<UnlockedBadge[]>([])
-  const [xpData, setXPData] = useState<UserXPData | null>(null)
+  const { addXP } = useXP()
+  const [unlockedBadges, setUnlockedBadges] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
-  const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<Badge[]>([])
 
-  // ====================================
-  // CARGAR DATOS DE USUARIO
-  // ====================================
-
-  const loadUserData = useCallback(async () => {
+  const loadAchievements = useCallback(async () => {
     if (!user) {
+      setUnlockedBadges([])
       setLoading(false)
       return
     }
 
     try {
-      // Cargar XP del usuario
-      const { data: xpRecord, error: xpError } = await supabase
-        .from('user_xp')
-        .select('*')
-        .eq('user_id', user.id)
-        .single()
-
-      if (xpError && xpError.code !== 'PGRST116') {
-        console.error('Error loading XP:', xpError)
-      }
-
-      // Si no existe, crear registro
-      if (!xpRecord) {
-        const { data: newXP } = await supabase
-          .from('user_xp')
-          .insert({
-            user_id: user.id,
-            total_xp: 0,
-            current_level: 1
-          })
-          .select()
-          .single()
-
-        if (newXP) {
-          updateXPData(newXP.total_xp)
-        }
-      } else {
-        updateXPData(xpRecord.total_xp)
-      }
-
-      // Cargar badges desbloqueados
-      const { data: achievements, error: achievementsError } = await supabase
+      const { data, error } = await supabase
         .from('user_achievements')
-        .select('*')
+        .select('badge_id')
         .eq('user_id', user.id)
-        .order('unlocked_at', { ascending: false })
 
-      if (achievementsError && achievementsError.code !== 'PGRST116') {
-        console.error('Error loading achievements:', achievementsError)
-      }
+      if (error) throw error
 
-      if (achievements) {
-        const unlocked: UnlockedBadge[] = achievements
-          .map(a => {
-            const badge = getBadgeById(a.badge_id)
-            if (!badge) return null
-
-            return {
-              badge,
-              justUnlocked: false,
-              unlockedAt: a.unlocked_at
-            }
-          })
-          .filter(Boolean) as UnlockedBadge[]
-
-        setUnlockedBadges(unlocked)
-      }
-
+      setUnlockedBadges(data?.map(a => a.badge_id) || [])
     } catch (error) {
-      console.error('Error in loadUserData:', error)
+      console.error('Error loading achievements:', error)
     } finally {
       setLoading(false)
     }
   }, [user])
 
   useEffect(() => {
-    loadUserData()
-  }, [loadUserData])
+    loadAchievements()
+  }, [loadAchievements])
 
-  // ====================================
-  // ACTUALIZAR DATOS DE XP
-  // ====================================
-
-  const updateXPData = (totalXP: number) => {
-    const levelInfo = getLevelFromXP(totalXP)
-    const titleInfo = getLevelTitle(levelInfo.currentLevel)
-
-    setXPData({
-      totalXP,
-      currentLevel: levelInfo.currentLevel,
-      levelTitle: titleInfo.title,
-      levelIcon: titleInfo.icon,
-      levelColor: titleInfo.color,
-      currentLevelXP: levelInfo.currentLevelXP,
-      nextLevelXP: levelInfo.nextLevelXP,
-      progressPercentage: levelInfo.progressPercentage,
-      xpToNextLevel: levelInfo.xpToNextLevel
-    })
-  }
-
-  // ====================================
-  // AÑADIR XP
-  // ====================================
-
-  const addXP = useCallback(async (
-    amount: number,
-    reason: string,
-    referenceId?: string
-  ): Promise<{ leveledUp: boolean; newLevel?: number }> => {
-    if (!user) return { leveledUp: false }
-
-    try {
-      const { data, error } = await supabase.rpc('add_user_xp', {
-        p_user_id: user.id,
-        p_xp_amount: amount,
-        p_reason: reason,
-        p_reference_id: referenceId
-      })
-
-      if (error) throw error
-
-      if (data && data.length > 0) {
-        const result = data[0]
-        updateXPData(result.new_total_xp)
-
-        return {
-          leveledUp: result.leveled_up,
-          newLevel: result.leveled_up ? result.new_level : undefined
-        }
-      }
-
-      return { leveledUp: false }
-    } catch (error) {
-      console.error('Error adding XP:', error)
-      return { leveledUp: false }
-    }
-  }, [user])
-
-  // ====================================
-  // VERIFICAR Y DESBLOQUEAR BADGES
-  // ====================================
-
-  const checkBadgeCriteria = useCallback((badge: Badge): boolean => {
-    const { criteria } = badge
-
-    switch (criteria.type) {
-      case 'articles_completed':
-        return overall.completedArticles >= (criteria.value || 0)
-
-      case 'title_completed':
-        if (!criteria.titleId) return false
-        const titleProgress = overall.titlesProgress.find(t => t.titleId === criteria.titleId)
-        return titleProgress?.completedArticles === titleProgress?.totalArticles
-
-      case 'exam_count':
-        return examHistory.length >= (criteria.value || 0)
-
-      case 'exam_score':
-        if (!criteria.minScore) return false
-        return examHistory.some(exam => exam.score_percentage >= criteria.minScore!)
-
-      case 'perfect_exam':
-        return examHistory.some(exam => exam.score_percentage === 100)
-
-      case 'streak_days':
-        const currentStreak = getStudyStreak()
-        return currentStreak >= (criteria.value || 0)
-
-      case 'time_of_day':
-        // Esta verificación se hace en tiempo real al estudiar
-        if (!criteria.timeRange) return false
-        const currentHour = new Date().getHours()
-        return currentHour >= criteria.timeRange.start && currentHour < criteria.timeRange.end
-
-      default:
-        return false
-    }
-  }, [overall, examHistory, getStudyStreak])
-
-  const checkAllAchievements = useCallback(async () => {
+  // Function to check metrics against badge criteria
+  const checkAchievements = async (metrics: {
+    articlesCompleted?: number
+    titlesCompleted?: string[]
+    examsTaken?: number
+    examScore?: number // For specific single-exam badges
+    streakDays?: number
+  }) => {
     if (!user) return []
 
-    const newBadges: Badge[] = []
-    const alreadyUnlockedIds = unlockedBadges.map(u => u.badge.id)
+    const newlyUnlocked: Badge[] = []
 
-    for (const badge of allBadges) {
-      // Saltar si ya está desbloqueado
-      if (alreadyUnlockedIds.includes(badge.id)) continue
+    // Iterate through all badges
+    for (const badge of BADGES) {
+      // Skip if already unlocked
+      if (unlockedBadges.includes(badge.id)) continue
 
-      // Verificar criterio
-      if (checkBadgeCriteria(badge)) {
-        const success = await unlockBadge(badge)
-        if (success) {
-          newBadges.push(badge)
-        }
+      let unlocked = false
+
+      switch (badge.criteria.type) {
+        case 'articles_completed':
+          if (metrics.articlesCompleted !== undefined && metrics.articlesCompleted >= badge.criteria.value) {
+            unlocked = true
+          }
+          break
+        case 'exam_taken':
+          if (metrics.examsTaken !== undefined && metrics.examsTaken >= badge.criteria.value) {
+            unlocked = true
+          }
+          break
+        case 'exam_score':
+          // Unique case: check if THIS specific exam score met the criteria
+          // Or if we track "max score ever". For now, assuming caller passes current exam score.
+          if (metrics.examScore !== undefined && metrics.examScore >= badge.criteria.value) {
+            unlocked = true
+          }
+          break
+        case 'streak_days':
+          if (metrics.streakDays !== undefined && metrics.streakDays >= badge.criteria.value) {
+            unlocked = true
+          }
+          break
+        case 'title_completed':
+          if (metrics.titlesCompleted !== undefined && badge.criteria.meta) {
+            if (metrics.titlesCompleted.includes(badge.criteria.meta)) {
+              unlocked = true
+            }
+          }
+          break
+      }
+
+      if (unlocked) {
+        newlyUnlocked.push(badge)
       }
     }
 
-    return newBadges
-  }, [user, unlockedBadges, checkBadgeCriteria])
+    if (newlyUnlocked.length > 0) {
+      // 1. Persist to DB
+      const inserts = newlyUnlocked.map(b => ({
+        user_id: user.id,
+        badge_id: b.id,
+        unlocked_at: new Date().toISOString()
+      }))
 
-  const unlockBadge = useCallback(async (badge: Badge): Promise<boolean> => {
-    if (!user) return false
+      const { error } = await supabase
+        .from('user_achievements')
+        .insert(inserts)
+        .select() // to confirm
 
-    try {
-      const { data, error } = await supabase.rpc('unlock_badge', {
-        p_user_id: user.id,
-        p_badge_id: badge.id,
-        p_xp_reward: badge.xpReward
-      })
-
-      if (error) throw error
-
-      if (data) {
-        // Actualizar estado local
-        const newUnlocked: UnlockedBadge = {
-          badge,
-          justUnlocked: true,
-          unlockedAt: new Date().toISOString()
+      if (!error) {
+        // 2. Add XP for badges
+        let totalXPMultiplied = 0
+        for (const badge of newlyUnlocked) {
+          totalXPMultiplied += badge.xpReward
+          // Show toast
+          showAchievementToast(badge)
         }
+        await addXP(totalXPMultiplied, 'badge_unlocked')
 
-        setUnlockedBadges(prev => [newUnlocked, ...prev])
-        setNewlyUnlockedBadges(prev => [...prev, badge])
-
-        // Recargar XP
-        await loadUserData()
-
-        return true
+        // 3. Update local state
+        setUnlockedBadges(prev => [...prev, ...newlyUnlocked.map(b => b.id)])
+      } else {
+        console.error('Error saving unlocked badges:', error)
       }
-
-      return false
-    } catch (error) {
-      console.error('Error unlocking badge:', error)
-      return false
-    }
-  }, [user, loadUserData])
-
-  // ====================================
-  // FUNCIONES DE AYUDA
-  // ====================================
-
-  const clearNewBadges = useCallback(() => {
-    setNewlyUnlockedBadges([])
-  }, [])
-
-  const isBadgeUnlocked = useCallback((badgeId: string): boolean => {
-    return unlockedBadges.some(u => u.badge.id === badgeId)
-  }, [unlockedBadges])
-
-  const getBadgeProgress = useCallback((badge: Badge): {
-    current: number
-    required: number
-    percentage: number
-    completed: boolean
-  } => {
-    const { criteria } = badge
-
-    let current = 0
-    let required = criteria.value || 1
-
-    switch (criteria.type) {
-      case 'articles_completed':
-        current = overall.completedArticles
-        break
-
-      case 'exam_count':
-        current = examHistory.length
-        break
-
-      case 'streak_days':
-        current = getStudyStreak()
-        break
-
-      case 'title_completed':
-        if (criteria.titleId) {
-          const titleProgress = overall.titlesProgress.find(t => t.titleId === criteria.titleId)
-          current = titleProgress?.completedArticles || 0
-          required = titleProgress?.totalArticles || 1
-        }
-        break
-
-      default:
-        required = 1
     }
 
-    const percentage = Math.min(100, Math.round((current / required) * 100))
-    const completed = isBadgeUnlocked(badge.id)
-
-    return { current, required, percentage, completed }
-  }, [overall, examHistory, getStudyStreak, isBadgeUnlocked])
-
-  // ====================================
-  // RETORNO
-  // ====================================
+    return newlyUnlocked
+  }
 
   return {
-    // Estado
-    xpData,
     unlockedBadges,
-    newlyUnlockedBadges,
     loading,
-
-    // Acciones
-    addXP,
-    checkAllAchievements,
-    unlockBadge,
-    clearNewBadges,
-
-    // Utilidades
-    isBadgeUnlocked,
-    getBadgeProgress,
-    totalBadges: allBadges.length,
-    unlockedCount: unlockedBadges.length,
-    completionPercentage: Math.round((unlockedBadges.length / allBadges.length) * 100)
+    checkAchievements,
+    refreshAchievements: loadAchievements
   }
 }

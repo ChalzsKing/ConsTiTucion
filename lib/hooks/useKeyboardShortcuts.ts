@@ -81,12 +81,14 @@ export function useArticleNavigationShortcuts({
   onNext,
   onComplete,
   onBack,
+  onCompleteLabel = 'Pregunta',
   enabled = true
 }: {
   onPrevious?: () => void
   onNext?: () => void
   onComplete?: () => void
   onBack?: () => void
+  onCompleteLabel?: string
   enabled?: boolean
 }) {
   const shortcuts: KeyboardShortcut[] = []
@@ -111,15 +113,7 @@ export function useArticleNavigationShortcuts({
     shortcuts.push({
       key: ' ', // Spacebar
       callback: onComplete,
-      description: 'Espacio: Marcar completado'
-    })
-  }
-
-  if (onBack) {
-    shortcuts.push({
-      key: 'Escape',
-      callback: onBack,
-      description: 'Esc: Volver al mapa'
+      description: `Espacio: ${onCompleteLabel}`
     })
   }
 

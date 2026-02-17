@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import type { ExamQuestion } from "@/lib/exam-data"
 import { calculateScore, saveExamResult } from "@/lib/exam-data"
 import { useStatistics } from "@/lib/hooks/useStatistics"
+import { useXP } from "@/lib/hooks/useXP"
 import { useAchievements } from "@/lib/hooks/useAchievements"
 
 interface ExamFlowProps {
@@ -26,7 +27,8 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
   const [timeElapsed, setTimeElapsed] = useState(0)
   const [isCompleted, setIsCompleted] = useState(false)
   const { saveExamResult: saveToSupabase } = useStatistics()
-  const { addXP, checkAllAchievements } = useAchievements()
+  const { addXP } = useXP()
+  const { checkAchievements } = useAchievements()
 
   // Timer effect
   useEffect(() => {
@@ -102,7 +104,6 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
         title_name: examTitle,
         total_questions: results.questionsWithResults.length,
         correct_answers: results.score,
-        incorrect_answers: results.questionsWithResults.length - results.score,
         score_percentage: results.percentage,
         time_taken_seconds: timeElapsed,
         questions_data: results.questionsWithResults
@@ -136,12 +137,14 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
       // Añadir XP
       await addXP(
         xpEarned,
-        percentage >= 50 ? 'exam_passed' : 'exam_completed',
-        examTitle.includes("General") ? "general" : extractTitleId(examTitle) || "unknown"
+        percentage >= 50 ? 'exam_passed' : 'exam_completed'
       )
 
       // Verificar logros
-      await checkAllAchievements()
+      await checkAchievements({
+        examsTaken: 1,
+        examScore: percentage
+      })
 
       console.log(`✅ Gamification: +${xpEarned} XP awarded for exam (${percentage}%)`)
     } catch (error) {
@@ -226,8 +229,8 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
   }
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-background p-4 md:p-8">
+      <div className="max-w-6xl mx-auto">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-4">
@@ -259,7 +262,7 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
         </div>
 
         {/* Question */}
-        <Card className="shadow-lg">
+        <Card className="shadow-lg border-none">
           <CardHeader className="pb-6">
             <div className="flex items-center gap-3 mb-4">
               <Badge variant="outline" className="gap-2">
@@ -270,10 +273,10 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
                 <Badge variant="secondary">Artículo {currentQuestion.articleNumber}</Badge>
               )}
             </div>
-            <CardTitle className="text-xl text-left">{currentQuestion.question}</CardTitle>
+            <CardTitle className="text-2xl leading-relaxed text-left">{currentQuestion.question}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-3">
+          <CardContent className="space-y-6">
+            <div className="grid gap-4">
               {currentQuestion.options.map((option, index) => {
                 const isSelected = currentQuestion.userAnswer === index
                 const isCorrect = index === currentQuestion.correctAnswer
@@ -284,22 +287,30 @@ export function ExamFlow({ questions, examTitle, onComplete, onBack }: ExamFlowP
                     key={index}
                     variant="outline"
                     className={cn(
-                      "h-auto p-4 text-left justify-start text-wrap whitespace-normal transition-all",
-                      !showResult && "hover:bg-primary/10 hover:border-primary",
-                      showResult && isCorrect && "bg-accent/10 border-accent text-accent-foreground",
-                      showResult &&
-                        isSelected &&
-                        !isCorrect &&
-                        "bg-destructive/10 border-destructive text-destructive-foreground",
+                      "h-auto p-6 text-left justify-start text-lg text-wrap whitespace-normal transition-all border-2 group text-black",
+                      !showResult && "hover:bg-secondary/50 hover:border-primary/50 hover:text-black",
+                      // Estados de resultado - Mantenemos texto negro
+                      showResult && isCorrect && "bg-green-100 dark:bg-green-900/30 border-green-500 text-black",
+                      showResult && isSelected && !isCorrect && "bg-red-100 dark:bg-red-900/30 border-red-500 text-black",
+                      // Opacidad para no seleccionadas cuando ya hay resultado
+                      showResult && !isSelected && !isCorrect && "opacity-50",
                       !showResult && "cursor-pointer",
                     )}
                     onClick={() => currentQuestion.userAnswer === undefined && handleAnswerSelect(index)}
                     disabled={currentQuestion.userAnswer !== undefined}
                   >
-                    <span className="font-semibold mr-3 text-primary">{String.fromCharCode(65 + index)}.</span>
+                    <div className={cn(
+                      "flex items-center justify-center w-8 h-8 rounded-full border-2 mr-4 text-sm font-bold shrink-0 transition-colors",
+                      !showResult && "group-hover:border-primary group-hover:text-primary",
+                      showResult && isCorrect ? "border-green-600 text-green-700 bg-green-50" :
+                        showResult && isSelected && !isCorrect ? "border-red-600 text-red-700 bg-red-50" :
+                          "border-muted-foreground text-muted-foreground"
+                    )}>
+                      {String.fromCharCode(65 + index)}
+                    </div>
                     <span className="flex-1">{option}</span>
-                    {showResult && isCorrect && <CheckCircle2 className="w-5 h-5 text-accent ml-2" />}
-                    {showResult && isSelected && !isCorrect && <XCircle className="w-5 h-5 text-destructive ml-2" />}
+                    {showResult && isCorrect && <CheckCircle2 className="w-6 h-6 text-green-600 ml-4 shrink-0" />}
+                    {showResult && isSelected && !isCorrect && <XCircle className="w-6 h-6 text-red-600 ml-4 shrink-0" />}
                   </Button>
                 )
               })}

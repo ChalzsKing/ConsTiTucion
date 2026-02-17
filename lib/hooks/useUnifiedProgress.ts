@@ -4,17 +4,31 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '@/lib/supabase-client'
 import { useAuth } from '@/lib/auth/auth-context'
 
-/**
- * 🚀 HOOK UNIFICADO DE PROGRESO - ConstiMaster
- *
- * Este hook reemplaza las 4 funciones diferentes que leían progreso:
- * - getOverallProgress() → useUnifiedProgress().overall
- * - getTitleProgress() → useUnifiedProgress().byTitle()
- * - useUserProgress() → useUnifiedProgress().userProgress
- * - useStatistics() → useUnifiedProgress().statistics
- *
- * SINGLE SOURCE OF TRUTH: Solo lee de Supabase user_progress
- */
+// Helper function to format date to YYYY-MM-DD
+const formatDate = (date: Date): string => {
+  const year = date.getFullYear()
+  const month = (date.getMonth() + 1).toString().padStart(2, '0')
+  const day = date.getDate().toString().padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+// Helper function to check if two dates are the same day (ignoring time)
+const isSameDay = (d1: Date, d2: Date): boolean => {
+  return d1.getFullYear() === d2.getFullYear() &&
+    d1.getMonth() === d2.getMonth() &&
+    d1.getDate() === d2.getDate()
+}
+
+// Helper function to check if d2 is the day after d1
+const isNextDay = (d1: Date, d2: Date): boolean => {
+  const dayAfterD1 = new Date(d1)
+  dayAfterD1.setDate(d1.getDate() + 1)
+  return isSameDay(dayAfterD1, d2)
+}
+
+
+
+
 
 // ================================
 // TIPOS Y INTERFACES
@@ -86,6 +100,7 @@ export interface UnifiedProgressState {
     totalArticlesStudied: number
     totalStudyTimeMinutes: number
     currentStreakDays: number
+    maxStreakDays: number // Añadido
     totalExamsTaken: number
     averageExamScore: number
   }
@@ -112,6 +127,7 @@ export interface UnifiedProgressState {
   // Cache y sincronización
   invalidateCache: () => void
   syncToSupabase: () => Promise<boolean>
+  saveExamResult: (result: any) => Promise<boolean>
 }
 
 // ================================
@@ -153,7 +169,7 @@ export function useUnifiedProgress(): UnifiedProgressState {
 
   // Estados
   const [articles, setArticles] = useState<ArticleProgress[]>([])
-  const [statistics, setStatistics] = useState<any>(null)
+  const [rawStatistics, setRawStatistics] = useState<any>(null) // Renombrado
   const [examHistory, setExamHistory] = useState<ExamHistoryEntry[]>([])
   const [dailyActivity, setDailyActivity] = useState<DailyActivity[]>([])
   const [loading, setLoading] = useState(true)
@@ -167,7 +183,7 @@ export function useUnifiedProgress(): UnifiedProgressState {
   const loadProgressData = useCallback(async () => {
     if (!user) {
       setArticles([])
-      setStatistics(null)
+      setRawStatistics(null) // Renombrado
       setExamHistory([])
       setDailyActivity([])
       setLoading(false)
@@ -227,16 +243,16 @@ export function useUnifiedProgress(): UnifiedProgressState {
         articleNumber: p.article_number,
         titleId: p.title_id,
         articleTitle: `Artículo ${p.article_number}`, // No existe en DB
-        isCompleted: p.is_completed, // Corregido: is_completed existe en statistics_tables.sql
+        isCompleted: p.is_completed,
         timesStudied: p.times_studied || 1,
-        totalStudyTimeSeconds: p.total_study_time_seconds || 0, // Corregido: nombre completo
-        firstStudiedAt: p.first_studied_at || p.created_at, // first_studied_at existe
+        totalStudyTimeSeconds: p.total_study_time_seconds || 0,
+        firstStudiedAt: p.first_studied_at || p.created_at,
         lastStudiedAt: p.last_studied_at,
         completedAt: p.completed_at
       })) || []
 
       setArticles(transformedArticles)
-      setStatistics(statsData)
+      setRawStatistics(statsData) // Renombrado
       setExamHistory(examData || [])
       setDailyActivity(activityData || [])
       setLastSync(new Date())
@@ -305,39 +321,136 @@ export function useUnifiedProgress(): UnifiedProgressState {
     if (!user) return false
 
     try {
-      const now = new Date().toISOString()
+      const now = new Date()
+      const nowISO = now.toISOString()
+      const todayFormatted = formatDate(now)
 
-      // Buscar artículo existente
+      // 1. Actualizar user_progress
       const existingArticle = articles.find(a => a.articleNumber === articleNumber)
+      const wasAlreadyCompleted = existingArticle?.isCompleted || false
 
       const progressData = {
         user_id: user.id,
         article_number: articleNumber,
         title_id: titleId,
-        is_completed: true, // Corregido: is_completed para statistics_tables.sql
+        is_completed: true,
         times_studied: (existingArticle?.timesStudied || 0) + 1,
-        total_study_time_seconds: (existingArticle?.totalStudyTimeSeconds || 0) + studyTime, // Nombre completo
-        first_studied_at: existingArticle?.firstStudiedAt || now, // Agregar first_studied_at
-        last_studied_at: now,
-        completed_at: existingArticle?.completedAt || now
+        total_study_time_seconds: (existingArticle?.totalStudyTimeSeconds || 0) + studyTime,
+        first_studied_at: existingArticle?.firstStudiedAt || nowISO,
+        last_studied_at: nowISO,
+        completed_at: existingArticle?.completedAt || nowISO
       }
 
-      const { error } = await supabase
+      const { error: progressError } = await supabase
         .from('user_progress')
         .upsert(progressData, {
           onConflict: 'user_id,article_number'
         })
 
-      if (error) throw error
+      if (progressError) throw progressError
 
-      // Recargar datos para mantener consistencia
+      // 2. Actualizar daily_activity
+      const studyTimeMinutes = Math.ceil(studyTime / 60) // Redondear hacia arriba para minutos
+
+      const { data: existingDailyActivity, error: fetchDailyError } = await supabase
+        .from('daily_activity')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('activity_date', todayFormatted)
+        .single()
+
+      if (fetchDailyError && fetchDailyError.code !== 'PGRST116') {
+        console.error('Error fetching daily activity:', fetchDailyError)
+        throw fetchDailyError
+      }
+
+      let dailyActivityData: any
+      if (existingDailyActivity) {
+        dailyActivityData = {
+          ...existingDailyActivity,
+          articles_studied: existingDailyActivity.articles_studied + (wasAlreadyCompleted ? 0 : 1),
+          study_time_minutes: existingDailyActivity.study_time_minutes + studyTimeMinutes,
+          xp_earned: existingDailyActivity.xp_earned + 5 // Ejemplo: 5 XP por artículo estudiado
+        }
+      } else {
+        dailyActivityData = {
+          user_id: user.id,
+          activity_date: todayFormatted,
+          articles_studied: 1,
+          exams_taken: 0,
+          questions_answered: 0,
+          correct_answers: 0,
+          study_time_minutes: studyTimeMinutes,
+          xp_earned: 5
+        }
+      }
+
+      const { error: dailyActivityError } = await supabase
+        .from('daily_activity')
+        .upsert(dailyActivityData, {
+          onConflict: 'user_id,activity_date'
+        })
+
+      if (dailyActivityError) throw dailyActivityError
+
+      // 3. Actualizar user_statistics
+      const { data: currentUserStats, error: fetchStatsError } = await supabase
+        .from('user_statistics')
+        .select('*')
+        .eq('user_id', user.id)
+        .single()
+
+      if (fetchStatsError && fetchStatsError.code !== 'PGRST116') {
+        console.error('Error fetching user statistics:', fetchStatsError)
+        throw fetchStatsError
+      }
+
+      let newCurrentStreak = currentUserStats?.current_streak_days || 0
+      let newMaxStreak = currentUserStats?.max_streak_days || 0
+      const lastStudyDate = currentUserStats?.last_study_date ? new Date(currentUserStats.last_study_date) : null
+
+      if (!lastStudyDate) {
+        // Primera actividad, iniciar racha
+        newCurrentStreak = 1
+      } else if (isNextDay(lastStudyDate, now)) {
+        // Día consecutivo
+        newCurrentStreak += 1
+      } else if (!isSameDay(lastStudyDate, now)) {
+        // Racha rota o nuevo día después de un salto
+        newCurrentStreak = 1
+      }
+      // Si es el mismo día, la racha no cambia
+
+      if (newCurrentStreak > newMaxStreak) {
+        newMaxStreak = newCurrentStreak
+      }
+
+      const userStatsData = {
+        user_id: user.id,
+        total_articles_studied: (currentUserStats?.total_articles_studied || 0) + (wasAlreadyCompleted ? 0 : 1),
+        total_study_time_minutes: (currentUserStats?.total_study_time_minutes || 0) + studyTimeMinutes,
+        current_streak_days: newCurrentStreak,
+        max_streak_days: newMaxStreak,
+        last_study_date: todayFormatted,
+        updated_at: nowISO
+      }
+
+      const { error: userStatsError } = await supabase
+        .from('user_statistics')
+        .upsert(userStatsData, {
+          onConflict: 'user_id'
+        })
+
+      if (userStatsError) throw userStatsError
+
+      // Recargar todos los datos para mantener la consistencia de la UI
       await loadProgressData()
 
       return true
 
     } catch (err: any) {
       setError(err.message)
-      console.error('Error marcando artículo como completado:', err)
+      console.error('Error marcando artículo como completado o actualizando estadísticas:', err)
       return false
     }
   }, [user, articles, loadProgressData])
@@ -367,6 +480,117 @@ export function useUnifiedProgress(): UnifiedProgressState {
   }, [loadProgressData])
 
   // ================================
+  // FUNCIONES DE EXAMEN
+  // ================================
+
+  const saveExamResult = useCallback(async (result: any): Promise<boolean> => {
+    if (!user) return false
+
+    try {
+      const now = new Date()
+      const nowISO = now.toISOString()
+      const todayFormatted = formatDate(now)
+
+      // 1. Insertar en exam_history
+      const examData = {
+        user_id: user.id,
+        exam_type: result.type || 'general',
+        exam_identifier: result.type === 'article' ? result.articleNumber?.toString() :
+          result.type === 'title' ? result.titleId : null,
+        title_name: result.titleId ? (TITLE_MAPPING[result.titleId] || result.titleId) : null,
+        total_questions: result.totalQuestions,
+        correct_answers: result.score,
+        incorrect_answers: result.totalQuestions - result.score,
+        score_percentage: result.percentage,
+        time_taken_seconds: result.timeSpent || 0,
+        completed_at: nowISO,
+        questions_data: result.questions // Optional: store full question details if JSON column exists
+      }
+
+      const { error: insertError } = await supabase
+        .from('exam_history')
+        .insert(examData)
+
+      if (insertError) throw insertError
+
+      // 2. Actualizar user_statistics
+      const { data: currentUserStats, error: fetchStatsError } = await supabase
+        .from('user_statistics')
+        .select('*')
+        .eq('user_id', user.id)
+        .single()
+
+      if (fetchStatsError && fetchStatsError.code !== 'PGRST116') {
+        throw fetchStatsError
+      }
+
+      const newTotalExams = (currentUserStats?.total_exams_taken || 0) + 1
+      const newTotalCorrect = (currentUserStats?.total_correct_answers || 0) + result.score
+      const newTotalIncorrect = (currentUserStats?.total_incorrect_answers || 0) + (result.totalQuestions - result.score)
+      // Recalculate average score roughly or leave complex math for backend/hook aggregation
+
+      const userStatsUpdate = {
+        user_id: user.id,
+        total_exams_taken: newTotalExams,
+        total_correct_answers: newTotalCorrect,
+        total_incorrect_answers: newTotalIncorrect,
+        updated_at: nowISO
+      }
+
+      const { error: userStatsError } = await supabase
+        .from('user_statistics')
+        .upsert(userStatsUpdate, { onConflict: 'user_id' })
+
+      if (userStatsError) throw userStatsError
+
+      // 3. Actualizar daily_activity
+      const { data: existingDaily, error: dailyFetchError } = await supabase
+        .from('daily_activity')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('activity_date', todayFormatted)
+        .single()
+
+      let dailyData
+      if (existingDaily) {
+        dailyData = {
+          ...existingDaily,
+          exams_taken: (existingDaily.exams_taken || 0) + 1,
+          questions_answered: (existingDaily.questions_answered || 0) + result.totalQuestions,
+          correct_answers: (existingDaily.correct_answers || 0) + result.score,
+          // Add XP: e.g. 10 XP per exam + 1 XP per correct answer
+          xp_earned: (existingDaily.xp_earned || 0) + 10 + result.score
+        }
+      } else {
+        dailyData = {
+          user_id: user.id,
+          activity_date: todayFormatted,
+          exams_taken: 1,
+          questions_answered: result.totalQuestions,
+          correct_answers: result.score,
+          study_time_minutes: 0, // Exams also take time, maybe add result.timeSpent / 60
+          xp_earned: 10 + result.score
+        }
+      }
+
+      const { error: dailyUpdateError } = await supabase
+        .from('daily_activity')
+        .upsert(dailyData, { onConflict: 'user_id,activity_date' })
+
+      if (dailyUpdateError) throw dailyUpdateError
+
+      // Refresh local data
+      await loadProgressData()
+      return true
+
+    } catch (err: any) {
+      console.error('Error saving exam result:', err)
+      setError(err.message)
+      return false
+    }
+  }, [user, loadProgressData])
+
+  // ================================
   // FUNCIONES DE ESTADÍSTICAS UNIFICADAS
   // ================================
 
@@ -381,8 +605,8 @@ export function useUnifiedProgress(): UnifiedProgressState {
   }, [dailyActivity])
 
   const getStudyStreak = useCallback((): number => {
-    if (statistics?.current_streak_days) {
-      return statistics.current_streak_days // Corregido: current_streak_days para statistics_tables.sql
+    if (rawStatistics?.current_streak_days) { // Renombrado
+      return rawStatistics.current_streak_days
     }
 
     // Calcular racha desde dailyActivity si no está en statistics
@@ -410,7 +634,7 @@ export function useUnifiedProgress(): UnifiedProgressState {
     }
 
     return streak
-  }, [dailyActivity, statistics])
+  }, [dailyActivity, rawStatistics]) // Renombrado
 
   // ================================
   // ESTADO FINAL
@@ -434,11 +658,12 @@ export function useUnifiedProgress(): UnifiedProgressState {
     return {
       totalArticlesStudied: articlesStudied,
       totalStudyTimeMinutes: totalStudyTime,
-      currentStreakDays: statistics?.current_streak_days || 0,
+      currentStreakDays: rawStatistics?.current_streak_days || 0, // Renombrado
+      maxStreakDays: rawStatistics?.max_streak_days || 0, // Añadido
       totalExamsTaken: examCount,
       averageExamScore: avgScore
     }
-  }, [statistics, overall, articles, examHistory])
+  }, [rawStatistics, overall, articles, examHistory]) // Renombrado
 
   return {
     // Datos
@@ -467,7 +692,10 @@ export function useUnifiedProgress(): UnifiedProgressState {
 
     // Cache y sincronización
     invalidateCache,
-    syncToSupabase
+    syncToSupabase,
+
+    // Exam
+    saveExamResult
   }
 }
 

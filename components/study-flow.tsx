@@ -10,6 +10,7 @@ import type { Article } from "@/lib/constitution-data"
 import { useSupabaseQuestions, type SupabaseQuestion } from "@/lib/hooks/useSupabaseQuestions"
 import { useProgress } from "@/lib/hooks/useUnifiedProgressContext"
 import { useAchievements } from "@/lib/hooks/useAchievements"
+import { useXP } from "@/lib/hooks/useXP"
 import { formatStudyTime } from "@/lib/user-progress"
 import { getArticleNavigation, getArticleBreadcrumbs, type ArticleNavigation } from "@/lib/article-navigation"
 import { useArticleNavigationShortcuts, formatShortcutKey } from "@/lib/hooks/useKeyboardShortcuts"
@@ -17,7 +18,7 @@ import { getTitleIdFromArticleNumber } from "@/lib/constitution-data"
 
 interface StudyFlowProps {
   article: Article
-  onComplete: (success: boolean) => void
+  onComplete: (success: boolean, nextArticleNumber?: number) => void
   onBack: () => void
   onNavigateToArticle?: (articleNumber: number) => void
 }
@@ -34,11 +35,9 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
   // Hooks
   const { question, loading, error } = useSupabaseQuestions(article.number)
   const { getArticleProgress, markArticleCompleted, refreshData, getTitleProgress } = useProgress()
-  const { addXP, checkAllAchievements } = useAchievements()
+  const { checkAchievements } = useAchievements()
+  const { addXP } = useXP()
   const articleProgress = getArticleProgress(article.number)
-
-  // LEGACY FUNCTIONS DESACTIVADAS - Ahora usamos hook unificado
-  // const { addStudyTime, initializeDailySession, settings } = useUserProgress()
 
   // Timer para tracking del tiempo de estudio
   useEffect(() => {
@@ -61,17 +60,34 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
       setPhase("question")
     } else {
       // Si no hay pregunta, marcar como completado solo por lectura
-      await markArticleCompleted(article.number, article.titleId, studyTime)
+      const titleId = getTitleIdFromArticleNumber(article.number)
 
-      // 🎮 Gamificación: Añadir XP por completar artículo
-      if (!articleProgress?.completed) {
-        await addXP(10, 'article_completed', `article-${article.number}`)
-        await checkAllAchievements()
+      if (titleId) {
+        await markArticleCompleted(article.number, titleId, studyTime)
+
+        // 🎮 Gamificación: Añadir XP por completar artículo
+        if (!articleProgress?.isCompleted) {
+          // 10 XP base + bonus
+          await addXP(10, 'article_completed')
+
+          // Check for badges
+          const currentTitleProgress = await getTitleProgress(titleId)
+          await checkAchievements({
+            articlesCompleted: (currentTitleProgress?.completedArticles || 0) + 1
+          })
+        }
+
+        await refreshData() // Refrescar para actualizar todos los componentes
+        onComplete(true, navigation?.next?.number)
+      } else {
+        // Fallback si no hay titleId (raro)
+        onComplete(true, navigation?.next?.number)
       }
-
-      await refreshData() // Refrescar para actualizar todos los componentes
-      onComplete(true)
     }
+  }
+
+  const handleNext = () => {
+    onComplete(isCorrect || false, navigation?.next?.number)
   }
 
   // Configurar keyboard shortcuts
@@ -82,11 +98,13 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
     onNext: navigation?.next && onNavigateToArticle
       ? () => onNavigateToArticle(navigation.next!.number)
       : undefined,
-    onComplete: phase === "reading" ? handleContinueToQuestion : undefined,
+    onComplete: phase === "reading"
+      ? handleContinueToQuestion
+      : (phase === "result" ? handleNext : undefined),
+    onCompleteLabel: phase === "reading" ? "Pregunta" : "Siguiente",
     onBack: onBack,
-    enabled: phase === "reading" // Solo activos en fase de lectura
+    enabled: phase === "reading" || phase === "result"
   })
-
   const handleAnswerSelect = (answerIndex: number) => {
     if (selectedAnswer !== null) return // Prevent changing answer after selection
 
@@ -95,40 +113,40 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
     setIsCorrect(correct)
     setPhase("result")
 
-    // Auto-advance after showing result
-    setTimeout(async () => {
-      // Obtener titleId del artículo
+    // Obtener titleId del artículo y guardar progreso inmediatamente
+    const saveProgress = async () => {
       const titleId = getTitleIdFromArticleNumber(article.number)
       if (titleId) {
         // Marcar como completado con tiempo total de estudio
         await markArticleCompleted(article.number, titleId, studyTime)
 
         // 🎮 Gamificación: Añadir XP por completar artículo
-        if (!articleProgress?.completed) {
-          await addXP(10, 'article_completed', `article-${article.number}`)
+        if (!articleProgress?.isCompleted) {
+          await addXP(10, 'article_completed')
 
           // Bonus XP por responder correctamente
           if (correct) {
-            await addXP(5, 'question_correct', `article-${article.number}`)
+            await addXP(5, 'question_correct')
           }
 
-          await checkAllAchievements()
+          // Check for badges
+          const currentTitleProgress = await getTitleProgress(titleId)
+          await checkAchievements({
+            articlesCompleted: (currentTitleProgress?.completedArticles || 0) + 1
+          })
         }
 
         await refreshData() // Refrescar para actualizar todos los componentes
       }
-      onComplete(correct || false)
-    }, 3000)
-  }
+    }
 
-  const handleNext = () => {
-    onComplete(isCorrect || false)
+    saveProgress()
   }
 
   if (phase === "reading") {
     return (
-      <div className="min-h-screen bg-background p-4 md:p-6">
-        <div className="max-w-4xl mx-auto">
+      <div className="min-h-screen bg-background p-2 md:p-4">
+        <div className="max-w-7xl mx-auto">
           {/* Breadcrumbs */}
           <div className="mb-3 md:mb-4 overflow-x-auto">
             <nav className="flex items-center gap-1 md:gap-2 text-xs md:text-sm text-muted-foreground whitespace-nowrap">
@@ -148,7 +166,7 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
           </div>
 
           {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6 md:mb-8">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-4 md:mb-6">
             <div className="flex flex-wrap items-center gap-2 md:gap-4">
               <Button variant="ghost" size="sm" onClick={onBack} className="gap-1 md:gap-2 text-xs md:text-sm">
                 <ArrowLeft className="w-3 h-3 md:w-4 md:h-4" />
@@ -159,7 +177,7 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
                 <BookOpen className="w-3 h-3 md:w-4 md:h-4" />
                 Art. {article.number}
               </Badge>
-              {articleProgress?.completed && (
+              {articleProgress?.isCompleted && (
                 <Badge variant="default" className="gap-1 md:gap-2 text-xs">
                   <CheckCircle2 className="w-3 h-3 md:w-4 md:h-4" />
                   <span className="hidden sm:inline">Completado</span>
@@ -208,15 +226,15 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
 
           {/* Reading Phase */}
           <Card className="shadow-lg">
-            <CardHeader className="text-center pb-4 md:pb-6 p-4 md:p-6">
+            <CardHeader className="text-center pb-2 md:pb-4 p-3 md:p-5">
               <CardTitle className="text-xl md:text-2xl mb-2">Artículo {article.number}</CardTitle>
               <p className="text-base md:text-lg text-muted-foreground">{article.title}</p>
             </CardHeader>
-            <CardContent className="space-y-6 md:space-y-8 p-4 md:p-6 pt-0">
+            <CardContent className="space-y-4 md:space-y-6 p-3 md:p-5 pt-0">
               <div className="prose prose-sm md:prose-lg max-w-none">
-                <div className="text-sm md:text-lg leading-relaxed text-foreground bg-muted/30 p-4 md:p-6 rounded-lg border-l-2 md:border-l-4 border-primary">
+                <div className="text-sm md:text-lg leading-relaxed text-foreground bg-muted/30 p-3 md:p-5 rounded-lg border-l-2 md:border-l-4 border-primary">
                   {article.content.split('\n').map((line, index) => (
-                    <p key={index} className={line.trim() === '' ? 'mb-4' : 'mb-2'}>
+                    <p key={index} className={line.trim() === '' ? 'mb-3' : 'mb-1'}>
                       {line}
                     </p>
                   ))}
@@ -274,15 +292,15 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
 
           {/* Keyboard Shortcuts Help */}
           {shortcuts.length > 0 && (
-            <div className="mt-6 p-4 bg-muted/30 rounded-lg border border-muted">
-              <h3 className="text-sm font-semibold mb-3 text-muted-foreground">Atajos de teclado:</h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+            <div className="mt-4 p-3 bg-muted/30 rounded-lg border border-muted text-center">
+              <span className="text-xs font-semibold mr-2 text-muted-foreground uppercase tracking-wider">Atajos:</span>
+              <div className="inline-flex flex-wrap items-center gap-4 text-xs">
                 {shortcuts.map((shortcut, index) => (
-                  <div key={index} className="flex items-center justify-between">
-                    <kbd className="px-2 py-1 text-xs bg-background rounded border">
+                  <div key={index} className="flex items-center gap-1.5">
+                    <kbd className="px-1.5 py-0.5 bg-background rounded border font-mono text-[10px] shadow-sm">
                       {formatShortcutKey(shortcut)}
                     </kbd>
-                    <span className="text-xs text-muted-foreground ml-2 truncate">
+                    <span className="text-muted-foreground">
                       {shortcut.description.split(':')[1] || shortcut.description}
                     </span>
                   </div>
@@ -298,7 +316,7 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
   if (phase === "question" && question) {
     return (
       <div className="min-h-screen bg-background p-4 md:p-6">
-        <div className="max-w-4xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           {/* Header */}
           <div className="flex flex-wrap items-center gap-2 md:gap-4 mb-6 md:mb-8">
             <Button variant="ghost" size="sm" onClick={onBack} className="gap-1 md:gap-2 text-xs md:text-sm">
@@ -343,14 +361,14 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
                       key={index}
                       variant="outline"
                       className={cn(
-                        "h-auto p-4 text-left justify-start text-wrap whitespace-normal",
-                        "hover:bg-primary/10 hover:border-primary",
+                        "h-auto p-4 text-left justify-start text-wrap whitespace-normal text-black",
+                        "hover:bg-primary/10 hover:border-primary hover:text-black",
                         selectedAnswer === index && "bg-primary/10 border-primary",
                       )}
                       onClick={() => handleAnswerSelect(index)}
                       disabled={selectedAnswer !== null}
                     >
-                      <span className="font-semibold mr-3 text-primary">{String.fromCharCode(65 + index)}.</span>
+                      <span className="font-semibold mr-3 text-black">{String.fromCharCode(65 + index)}.</span>
                       <span className="flex-1">{option}</span>
                     </Button>
                   ))}
@@ -375,7 +393,7 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
   if (phase === "result" && question) {
     return (
       <div className="min-h-screen bg-background p-6">
-        <div className="max-w-4xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           {/* Header */}
           <div className="flex items-center gap-4 mb-8">
             <Button variant="ghost" size="sm" onClick={onBack} className="gap-2">
@@ -412,14 +430,14 @@ export function StudyFlow({ article, onComplete, onBack, onNavigateToArticle }: 
                       key={index}
                       className={cn(
                         "p-3 rounded border",
-                        index === question.correct_answer && "bg-accent/10 border-accent text-accent-foreground",
+                        index === question.correct_answer && "bg-accent/10 border-accent text-black",
                         index === selectedAnswer &&
-                          index !== question.correct_answer &&
-                          "bg-destructive/10 border-destructive text-destructive-foreground",
+                        index !== question.correct_answer &&
+                        "bg-destructive/10 border-destructive text-black",
                         index !== question.correct_answer && index !== selectedAnswer && "bg-background border-border",
                       )}
                     >
-                      <span className="font-semibold mr-3">{String.fromCharCode(65 + index)}.</span>
+                      <span className="font-semibold mr-3 text-black">{String.fromCharCode(65 + index)}.</span>
                       <span>{option}</span>
                       {index === question.correct_answer && <CheckCircle2 className="w-4 h-4 text-accent inline ml-2" />}
                       {index === selectedAnswer && index !== question.correct_answer && (

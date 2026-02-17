@@ -10,6 +10,7 @@ import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ProgressCharts } from '@/components/charts/progress-charts'
 import { DataExportDialog } from '@/components/data-export-dialog'
+import { LogrosView } from '@/components/logros-view'
 import {
   BookOpen,
   Target,
@@ -22,6 +23,8 @@ import {
   RefreshCw,
   Star
 } from 'lucide-react'
+
+import { LevelInfoCard } from '@/components/gamification/LevelInfoCard'
 
 // ================================
 // COMPONENTE PRINCIPAL
@@ -135,6 +138,8 @@ export function StatsDashboard() {
           <TabsTrigger value="charts" className="text-xs md:text-sm">Gráficos</TabsTrigger>
           <TabsTrigger value="progress" className="text-xs md:text-sm">Progreso</TabsTrigger>
           <TabsTrigger value="exams" className="text-xs md:text-sm">Exámenes</TabsTrigger>
+          <TabsTrigger value="logros" className="text-xs md:text-sm">Logros</TabsTrigger>
+          {/* Activity tab removed from grid to avoid 6 items in 5 cols? or just add it? The user wanted Logros. Let's keep Activity for completeness if it fits or move it. The list had activity. */}
           <TabsTrigger value="activity" className="text-xs md:text-sm col-span-2 md:col-span-1">Actividad</TabsTrigger>
         </TabsList>
 
@@ -186,27 +191,7 @@ export function StatsDashboard() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex justify-between items-center">
-                  <span>Nivel Actual</span>
-                  <Badge variant="default">
-                    Nivel 1
-                  </Badge>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>XP Total</span>
-                  <Badge variant="secondary">
-                    0 XP
-                  </Badge>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span>Racha Máxima</span>
-                  <Badge variant="secondary">
-                    {unifiedStats?.currentStreakDays || 0} días
-                  </Badge>
-                </div>
-                <div className="text-sm text-muted-foreground">
-                  Aún no tienes logros. ¡Sigue estudiando!
-                </div>
+                <LevelInfoCard />
               </CardContent>
             </Card>
           </div>
@@ -233,6 +218,14 @@ export function StatsDashboard() {
         {/* Tab: Exámenes */}
         <TabsContent value="exams" className="space-y-4">
           <ExamHistorySection examHistory={examHistory} />
+        </TabsContent>
+
+        {/* Tab: Logros */}
+        <TabsContent value="logros" className="space-y-4">
+          {/* Wrapping in a div to ensure styling */}
+          <div className="p-1">
+            <LogrosView />
+          </div>
         </TabsContent>
 
         {/* Tab: Actividad */}

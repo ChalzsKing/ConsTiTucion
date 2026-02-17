@@ -214,3 +214,23 @@ export async function getQuestionStatistics() {
     }
   }
 }
+
+export async function testSupabaseConnection() {
+  try {
+    const { data, error } = await supabase
+      .from('Questions') // Assuming 'Questions' is a public table you can read
+      .select('*')
+      .limit(1);
+
+    if (error) {
+      console.error('Supabase connection test failed:', error);
+      return { success: false, error: error.message };
+    } else {
+      console.log('Supabase connection test successful! Data:', data);
+      return { success: true, data: data };
+    }
+  } catch (e) {
+    console.error('An unexpected error occurred during Supabase connection test:', e);
+    return { success: false, error: (e as Error).message };
+  }
+}

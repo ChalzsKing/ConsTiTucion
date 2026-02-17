@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { jwtDecode } from 'jwt-decode'
 
 export async function middleware(req: NextRequest) {
   let res = NextResponse.next({
@@ -41,6 +42,18 @@ export async function middleware(req: NextRequest) {
 
   // Refresh session if expired - required for Server Components
   const { data: { session }, error } = await supabase.auth.getSession()
+
+  if (session) {
+    console.log('Session:', session)
+    console.log('Token:', session.access_token)
+    try {
+      const decodedToken = jwtDecode(session.access_token)
+      console.log('Decoded Token:', decodedToken)
+    } catch (e) {
+      console.error('Error decoding token:', e)
+    }
+  }
+
 
   // Definir rutas protegidas y públicas
   const protectedRoutes = ['/profile', '/dashboard', '/admin']

@@ -125,7 +125,7 @@ export function getMotivationalMessage(percentage: number): string {
 
 const EXAM_RESULTS_KEY = 'constimaster-exam-results'
 
-export function saveExamResult(examResult: Omit<ExamResult, 'id'>): ExamResult {
+export function saveExamResult(examResult: Omit<ExamResult, 'id' | 'completedAt'>): ExamResult {
   try {
     // Generate unique ID
     const id = `exam-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`

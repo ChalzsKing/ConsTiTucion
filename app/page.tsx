@@ -10,77 +10,53 @@ import { ExamResults } from "@/components/exam-results"
 import { EstadisticasView } from "@/components/estadisticas-view"
 import { PerfilView } from "@/components/perfil-view"
 import { LogrosView } from "@/components/logros-view"
+import { LandingPage } from "@/components/landing-page"
 import type { Article } from "@/lib/constitution-data"
 import type { ExamQuestion } from "@/lib/exam-data"
-// IMPORTS LEGACY COMENTADOS - Ahora usamos sistema unificado
 import { constitutionData } from "@/lib/constitution-data"
-// import { initializeProgressState, clearStudyPosition } from "@/lib/navigation-state"
-// import { useUserProgress } from "@/lib/user-progress"
-// import { useOnlineSync } from "@/lib/hooks/useOnlineStatus"
-// import { useSupabaseSync } from "@/lib/supabase-sync"
-import { AuthProvider } from "@/lib/auth/auth-context"
-// import { debugSyncData, forceSync, verifyDataConsistency } from "@/lib/force-sync"
-// import { supabase } from "@/lib/supabase-client"
+import { useAuth } from "@/lib/auth/auth-context"
+import { supabase, testSupabaseConnection } from "@/lib/supabase-client"
+import { useProgress } from "@/lib/hooks/useUnifiedProgressContext"
+import { useXP } from "@/lib/hooks/useXP"
+import { useAchievements } from "@/lib/hooks/useAchievements"
+import { Loader2 } from "lucide-react"
 
 type AppState = "main" | "studying" | "exam" | "exam-results"
 
 export default function HomePage() {
+  const { user, loading: authLoading } = useAuth()
   const [activeSection, setActiveSection] = useState("articulos")
   const [appState, setAppState] = useState<AppState>("main")
   const [studyingArticle, setStudyingArticle] = useState<Article | null>(null)
   const [examData, setExamData] = useState<{ questions: ExamQuestion[]; title: string } | null>(null)
   const [examResults, setExamResults] = useState<any>(null)
   const [refreshKey, setRefreshKey] = useState(0) // Key para forzar refresh
+  const [testResult, setTestResult] = useState<string | null>(null)
 
-  // HOOKS LEGACY DESACTIVADOS - Ahora usamos useUnifiedProgress
-  // const { initializeDailySession } = useUserProgress()
-  // const { smartSync } = useSupabaseSync()
-  // const { isOnline } = useOnlineSync(() => {
-  //   // Auto-sync cuando se restaura la conexión
-  //   smartSync()
-  // })
+  // HOOK UNIFICADO
+  const { saveExamResult } = useProgress()
+  const { addXP } = useXP()
+  const { checkAchievements } = useAchievements()
 
-  // Initialize progress state on component mount
+  // Initialize progress logic removed from here as it should be handled inside Context mostly
   useEffect(() => {
-    // SISTEMA LEGACY DESACTIVADO - Ahora usamos useUnifiedProgress
-    // const { cleanAndMigrateLocalStorage } = require('@/lib/data-migration')
-    // cleanAndMigrateLocalStorage()
-
-    // initializeProgressState()
-    // initializeDailySession()
-
-    // Intentar sincronización inicial si hay conexión
-    // if (isOnline) {
-    //   smartSync()
-    // }
-
-    console.log('🎯 Usando sistema unificado - Legacy desactivado')
-
-    // DEBUG FUNCTIONS DESACTIVADAS - Usar hook unificado
-    // if (typeof window !== 'undefined') {
-    //   (window as any).debugSyncData = debugSyncData;
-    //   (window as any).forceSync = forceSync;
-    //   (window as any).verifyDataConsistency = verifyDataConsistency;
-    //   (window as any).supabase = supabase;
-    // }
-  }, []) // Dependencias removidas - sistema legacy desactivado
-
-  // FUNCIÓN LEGACY DESACTIVADA - clearStudyPosition puede causar efectos secundarios
-  // useEffect(() => {
-  //   if (activeSection !== "articulos") {
-  //     clearStudyPosition()
-  //   }
-  // }, [activeSection])
+    console.log('Main Page Mounted - User:', user?.email)
+  }, [user])
 
   const handleStartArticle = (article: Article) => {
     setStudyingArticle(article)
     setAppState("studying")
   }
 
-  const handleStudyComplete = (success: boolean) => {
+  const handleStudyComplete = (success: boolean, nextArticleNumber?: number) => {
     console.log(`Study completed for article ${studyingArticle?.number}: ${success ? "Success" : "Failed"}`)
-    setStudyingArticle(null)
-    setAppState("main")
+
+    if (nextArticleNumber) {
+      handleNavigateToArticle(nextArticleNumber)
+    } else {
+      setStudyingArticle(null)
+      setAppState("main")
+    }
     // Forzar refresh de datos
     setRefreshKey(prev => prev + 1)
   }
@@ -90,9 +66,32 @@ export default function HomePage() {
     setAppState("exam")
   }
 
-  const handleExamComplete = (results: any) => {
+  const handleExamComplete = async (results: any) => {
     setExamResults(results)
     setAppState("exam-results")
+
+    // Guardar resultados en Supabase
+    try {
+      console.log('Saving exam results...', results)
+      await saveExamResult(results)
+
+      // 🎮 Gamificación
+      const xpReward = Math.round(results.score * 2) // 2 XP por pregunta correcta
+      if (xpReward > 0) {
+        await addXP(xpReward, 'exam_completed')
+      }
+
+      // Check Badges
+      await checkAchievements({
+        examScore: results.percentage,
+        examsTaken: 1
+      })
+
+      console.log('Results saved successfully')
+    } catch (error) {
+      console.error('Error saving exam results:', error)
+    }
+
     // Forzar refresh de datos después del examen
     setRefreshKey(prev => prev + 1)
   }
@@ -183,13 +182,36 @@ export default function HomePage() {
 
     if (targetArticle) {
       setStudyingArticle(targetArticle)
+      // Asegurar que seguimos en modo estudio (por si acaso vinieramos de otro estado en el futuro)
+      setAppState("studying")
     }
   }
+
+  // --- RENDERING LOGIC ---
+
+  if (authLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+          <p className="text-muted-foreground">Cargando ConstiMaster...</p>
+        </div>
+      </div>
+    )
+  }
+
+  // Si no hay usuario, mostrar Landing Page
+  if (!user) {
+    return <LandingPage />
+  }
+
+  // --- APP LOGIC (Authenticated) ---
 
   // Render different app states
   if (appState === "studying" && studyingArticle) {
     return (
       <StudyFlow
+        key={studyingArticle.number} // Force remount on article change
         article={studyingArticle}
         onComplete={handleStudyComplete}
         onBack={handleBackToMain}
@@ -233,8 +255,6 @@ export default function HomePage() {
         return <ExamenesView onStartExam={handleStartExam} />
       case "estadisticas":
         return <EstadisticasView key={refreshKey} />
-      case "logros":
-        return <LogrosView />
       case "perfil":
         return <PerfilView />
       default:
@@ -243,11 +263,26 @@ export default function HomePage() {
   }
 
   return (
-    <AuthProvider>
-      <div className="flex h-screen bg-background">
-        <Sidebar activeSection={activeSection} onSectionChange={setActiveSection} />
-        <main className="flex-1 overflow-auto pt-16 md:pt-0">{renderContent()}</main>
-      </div>
-    </AuthProvider>
+    <div className="flex h-screen bg-background">
+      <Sidebar activeSection={activeSection} onSectionChange={setActiveSection} />
+      <main className="flex-1 overflow-auto pt-16 md:pt-0">
+        <button
+          onClick={async () => {
+            setTestResult("Testing connection...");
+            const result = await testSupabaseConnection();
+            if (result.success) {
+              setTestResult("Connection successful! Check console for data.");
+            } else {
+              setTestResult(`Connection failed: ${result.error}. Check console for details.`);
+            }
+          }}
+          className="hidden p-2 bg-blue-500 text-white rounded m-4" // Hidden by default, can facilitate debug
+        >
+          Test Supabase Connection
+        </button>
+        {testResult && <p className="m-4 text-xs text-muted-foreground">{testResult}</p>}
+        {renderContent()}
+      </main>
+    </div>
   )
 }
